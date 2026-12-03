@@ -1,196 +1,328 @@
-import fs from'node:fs';
-const P=process.env,I=P.MAKEFUN_INPUT_DIR??'/input',O=P.MAKEFUN_OUTPUT_DIR??'/output';
-const E=e=>({e:e}),Q=v=>v?.e,K=x=>isFinite(x)?x:U,_T='TRUE',_F='FALSE';
-const[V0,D0,R0,N0,U,A0,C0]=['#VALUE!','#DIV/0!','#REF!','#N/A','#NUM!','#NAME?','#CIRC!'].map(E);
-const R=/\s*(?:(\d+\.?\d*)|("(?:[^"]|"")*")|(\$?[A-Z]\$?[1-9]\d*(?::\$?[A-Z]\$?[1-9]\d*)?)|([A-Za-z_][\w.]*)|(<>|<=|>=|[-+*/^&=<>%(),]))/y;
-function G(s){
-const t=[];let m;R.lastIndex=0;
-while(m=R.exec(s))t.push(m);
-let i=0;
-const o=v=>t[i]?.[5]===v;
-const n=(x,p)=>()=>{let a=x();while(p.includes(t[i]?.[5]))a=['b',t[i++][5],a,x()];return a;};
-const f=()=>{
-const e=t[i++];
-if(e[1]||e[2])return['l',e[1]?+e[1]:e[2].slice(1,-1).replaceAll('""','"')];
-if(e[3]){const p=e[3].replaceAll('$','').split(':').map(x=>[x.charCodeAt(0)-64,+x.slice(1)]),a=p[0],b=p[1]||a,c1=Math.min(a[0],b[0]),r1=Math.min(a[1],b[1]),c2=Math.max(a[0],b[0]),r2=Math.max(a[1],b[1]),ky=[];for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++)ky.push(r*32+c);return[p.length>1?'g':'r',c1,r1,c2,r2,ky];}
-if(e[4]){const w=e[4].toUpperCase();if(o('(')){i++;const a=[];while(!o(')'))a.push(k()),o(',')&&i++;i++;return['f',w,a];}return['l',w===_T?true:w===_F?false:A0];}
-const x=k();return i++,x;
+import {mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+const Z = (e) => { throw e; };
+const Q = (x) => (isFinite(x) ? x : Z('#NUM!'));
+const N = (v) => {
+  if (typeof v == 'number') return v;
+  if (v == null) return 0;
+  if (typeof v == 'boolean') return v ? 1 : 0;
+  let s = v.trim(), p = s.endsWith('%');
+  if (p) s = s.slice(0, -1).trim();
+  if (!/^\d+$/.test(s)) Z('#VALUE!');
+  return p ? +s / 100 : +s;
 };
-const u=()=>(o('-')||o('+'))?['n',t[i++][5],u()]:f();
-const q=()=>{let a=u();while(o('%')){i++;a=['p',a];}return a;};
-const z=n(q,'^'),y=n(z,'*/'),x=n(y,'+-'),w=n(x,'&'),k=n(w,'= <> < > <= >='.split(' '));
-return k();
-}
-function W(t){
-const m={},o=[];
-for(const l of t.split('\n'))if(l){
-const[r,v]=l.split('\t'),k=+r.slice(1)*32+r.charCodeAt(0)-64,x={};
-if(v[0]==='='){x.a=G(v.slice(1));o.push([r,k]);}
-else x.v=v[0]==="'"?v.slice(1):v===_T||v===_F?v===_T:/^-?\d+(\.\d+)?$/.test(v)?+v:v;
-m[k]=x;
-}
-const g=k=>{
-const x=m[k];
-if(!x)return null;
-if(!x.a)return x.v;
-if(x.i)return C0;
-if(x.v===undefined){x.i=1;x.v=ev(x.a);x.i=0;if(x.v===null)x.v=0;}
-return x.v;
+const T = (v) => (typeof v == 'string' ? v : v == null ? '' : typeof v == 'boolean' ? (v ? 'TRUE' : 'FALSE') : v == 0 ? '0' : String(+v.toPrecision(15)));
+const O = (v) => (typeof v == 'boolean' ? v : v == null ? false : typeof v == 'number' ? v != 0 : v.toUpperCase() == 'TRUE' ? true : v.toUpperCase() == 'FALSE' ? false : Z('#VALUE!'));
+const K = (v) => (typeof v == 'number' ? 0 : typeof v == 'string' ? 1 : 2);
+const cmp = (a, b) => {
+  if (a == null || b == null) {
+    if (a == null && b == null) return 0;
+    if (a == null) a = typeof b == 'number' ? 0 : typeof b == 'string' ? '' : false;
+    else b = typeof a == 'number' ? 0 : typeof a == 'string' ? '' : false;
+  }
+  const x = K(a), y = K(b);
+  if (x != y) return x < y ? -1 : 1;
+  if (x == 1) { a = a.toLowerCase(); b = b.toLowerCase(); } else { a = Number(a); b = Number(b); }
+  return a < b ? -1 : a > b ? 1 : 0;
 };
-const NR=/^\s*([+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)\s*(%?)\s*$/;
-const A=v=>{
-if(typeof v!=='string')return typeof v==='number'?v:Q(v)?v:+v;
-const e=NR.exec(v);
-return e?e[4]?e[1]/100:+e[1]:V0;
+const B = (op, fa, fb) => {
+  const a = fa();
+  let b, be;
+  try { b = fb(); } catch (e) { be = e; }
+  if (op == '&') { const s = T(a); if (be) throw be; return s + T(b); }
+  if (op == '=') { if (be) throw be; return cmp(a, b) == 0; }
+  if (op == '<>') { if (be) throw be; return cmp(a, b) != 0; }
+  if (op == '<') { if (be) throw be; return cmp(a, b) < 0; }
+  if (op == '>') { if (be) throw be; return cmp(a, b) > 0; }
+  if (op == '<=') { if (be) throw be; return cmp(a, b) <= 0; }
+  if (op == '>=') { if (be) throw be; return cmp(a, b) >= 0; }
+  const x = N(a);
+  if (be) throw be;
+  const y = N(b);
+  if (op == '+') return Q(x + y);
+  if (op == '-') return Q(x - y);
+  if (op == '*') return Q(x * y);
+  if (op == '/') return y == 0 ? Z('#DIV/0!') : Q(x / y);
+  if (x == 0 && y == 0) Z('#NUM!');
+  if (x == 0 && y < 0) Z('#DIV/0!');
+  const p = Math.pow(x, y);
+  return isNaN(p) ? Z('#NUM!') : Q(p);
 };
-const T=v=>{
-if(typeof v!=='number')return typeof v==='string'?v:v===null?'':Q(v)?v:v?_T:_F;
-return''+(+v.toPrecision(15));
+const U = (v) => { const x = N(v); return x == 0 ? 0 : -x; };
+const P = (v) => N(v) / 100;
+const nm = (c, r) => String.fromCharCode(64 + c) + r;
+const G = (s) => {
+  const [a, b] = s.split(':');
+  const f = (t) => [t.charCodeAt(0) - 64, +t.slice(1)];
+  const [c1, r1] = f(a);
+  if (!b) return [c1, r1, c1, r1];
+  const [c2, r2] = f(b);
+  return [c1, r1, c2, r2];
 };
-const B=v=>{
-if(typeof v!=='string')return typeof v==='boolean'?v:Q(v)?v:!!v;
-const u=v.toUpperCase();
-return u===_T?true:u===_F?false:V0;
+const ER = {};
+const list = (g, strict) => {
+  const out = [];
+  for (let r = g[1]; r <= g[3]; r++) for (let c = g[0]; c <= g[2]; c++) {
+    if (strict) out.push(v(nm(c, r)));
+    else { try { out.push(v(nm(c, r))); } catch { out.push(ER); } }
+  }
+  return out;
 };
-const k=v=>typeof v==='number'?0:typeof v==='string'?1:2;
-const ck=(v,w)=>[k(v===null?w:v),v===null?k(w)===1?'':0:typeof v==='string'?v.toLowerCase():typeof v==='boolean'?v?1:0:v];
-const r=(a,b)=>{const x=ck(a,b),y=ck(b,a);return x[0]-y[0]||(x[1]<y[1]?-1:x[1]>y[1]?1:0);};
-const q=n=>n[0]==='r'||n[0]==='g'?n:null;
-const u=n=>n[5].map(g);
-const w=(a,f)=>{
-const o=[];
-for(const n of a){
-const p=q(n);
-if(p){for(const v of u(p))if(Q(v))return v;else typeof v==='number'&&o.push(v);}
-else{const v=A(ev(n));if(Q(v))return v;o.push(v);}
-}
-return f?f(o):o;
+const look = (val, xs, t) => {
+  let f = -1;
+  for (let k = 0; k < xs.length; k++) {
+    const x = xs[k];
+    if (x == null || x === ER || typeof x != typeof val) continue;
+    const o = cmp(x, val);
+    if (t == 0) { if (o == 0) return k; }
+    else if (t == 1 ? o <= 0 : o >= 0) f = k;
+    else break;
+  }
+  return f;
 };
-const l=(v,x,t)=>{
-let f=-1;
-for(let j=0;j<x.length;j++){
-const y=x[j];
-if(y===null||Q(y)||k(y)!==k(v))continue;
-const o=r(y,v);
-if(!t){if(!o)return j;continue;}
-if(t>0?o<=0:o>=0)f=j;
-else break;
-}
-return f;
+const nums = (a) => {
+  const out = [];
+  for (const t of a) {
+    const x = t();
+    if (Array.isArray(x)) { for (const val of list(x, 1)) if (typeof val == 'number') out.push(val); }
+    else out.push(N(x));
+  }
+  return out;
 };
-const H=v=>Q(v)?v:Math.trunc(v);
-const Y=a=>H(A(ev(a)));
-const C=(f,l,h)=>(a,b)=>a.length>=l&&a.length<=h?f(a,b):V0;
-const J=C((a,left)=>{
-const x=T(ev(a[0]));if(Q(x))return x;
-const n=a[1]?Y(a[1]):1;if(Q(n))return n;
-if(n<0)return V0;
-return left?x.slice(0,n):n===0?'':x.slice(-n);
-},1,2);
-const P=C((a,j)=>{
-let n=A(ev(a[0]));if(Q(n))return n;
-n-=n%1;
-if(!(n>=61&&n<=2958465))return U;
-const d=new Date((n-25569)*864e5).toISOString();
-return+d.slice(j?j===1?5:8:0,j?j===1?7:10:4);
-},1,1);
-const F={
-SUM:a=>w(a,x=>K(x.reduce((s,v)=>s+v,0))),
-AVERAGE:a=>w(a,x=>x.length?K(x.reduce((s,v)=>s+v,0)/x.length):D0),
-MIN:a=>w(a,x=>x.length?x.reduce((s,v)=>v<s?v:s):0),
-MAX:a=>w(a,x=>x.length?x.reduce((s,v)=>v>s?v:s):0),
-COUNT:a=>{
-let n=0;
-for(const x of a){
-const p=q(x);
-if(p)for(const v of u(p))typeof v==='number'&&n++;
-else{const v=ev(x);n+=(typeof v==='number')+(typeof v==='boolean')+(typeof v==='string'&&!Q(A(v)));}
-}
-return n;
-},
-IF:C(a=>{
-const c=B(ev(a[0]));if(Q(c))return c;
-return c?ev(a[1]):a[2]?ev(a[2]):false;
-},2,3),
-VLOOKUP:C(a=>{
-const v=ev(a[0]);if(Q(v))return v;if(v===null)return N0;
-const p=q(a[1]);if(!p)return V0;
-const c=Y(a[2]);if(Q(c))return c;
-const e=a[3]?B(ev(a[3])):true;if(Q(e))return e;
-if(c<1||c>p[3]-p[1]+1)return c<1?V0:R0;
-const j=l(v,p[5].filter((_,k)=>!(k%(p[3]-p[1]+1))).map(g),e);
-if(j<0)return N0;
-return g((p[2]+j)*32+p[1]+c-1);
-},3,4),
-INDEX:C(a=>{
-const p=q(a[0]);if(!p)return V0;
-let r=Y(a[1]),c=a[2]?Y(a[2]):1;
-if(Q(r)||Q(c))return Q(r)?r:c;
-if(!a[2]&&p[2]===p[4]&&p[3]>p[1]){c=r;r=1;}
-if(r<1||c<1)return V0;
-if(r>p[4]-p[2]+1||c>p[3]-p[1]+1)return R0;
-return g((p[2]+r-1)*32+p[1]+c-1);
-},2,3),
-MATCH:C(a=>{
-const v=ev(a[0]);if(Q(v))return v;if(v===null)return N0;
-const p=q(a[1]);if(!p)return V0;
-let e=a[2]?Y(a[2]):1;
-if(Q(e))return e;
-e=Math.sign(e);
-if(p[2]!==p[4]&&p[1]!==p[3])return N0;
-const j=l(v,u(p),e);
-return j<0?N0:j+1;
-},2,3),
-CONCAT:a=>{
-let s='';
-for(const x of a){
-const p=q(x),v=p?u(p):[ev(x)];
-for(const y of v){const z=T(y);if(Q(z))return z;s+=z;}
-}
-return s;
-},
-LEFT:a=>J(a,true),
-RIGHT:a=>J(a,false),
-LEN:C(a=>{
-const x=T(ev(a[0]));return Q(x)?x:x.length;
-},1,1),
-DATE:C(a=>{
-const p=a.map(Y);
-for(const v of p)if(Q(v))return v;
-const s=Date.UTC(p[0],p[1]-1,p[2])/864e5+25569;
-return s>=61&&s<=2958465?s:U;
-},3,3),
-YEAR:a=>P(a,0),
-MONTH:a=>P(a,1),
-DAY:a=>P(a,2),
+const side = (a, l) => {
+  const t = T(a[0]());
+  const n = a.length > 1 ? Math.trunc(N(a[1]())) : 1;
+  if (n < 0) Z('#VALUE!');
+  return l ? t.slice(0, n) : n == 0 ? '' : t.slice(-n);
 };
-const bn=(op,a,b)=>{
-if(op==='&'){const s=T(a),e=T(b);return Q(s)?s:Q(e)?e:s+e;}
-if('+-*/^'.includes(op)){
-const x=A(a),y=A(b);if(Q(x))return x;if(Q(y))return y;
-if(op==='^'){if(!x&&!y)return U;if(!x&&y<0)return D0;const p=x**y;return p!==p?U:K(p);}
-return{'+':K(x+y),'-':K(x-y),'*':K(x*y),'/':y===0?D0:K(x/y)}[op];
-}
-if(Q(a))return a;if(Q(b))return b;
-const o=r(a,b);
-return{'=':o===0,'<>':o!==0,'<':o<0,'>':o>0,'<=':o<=0,'>=':o>=0}[op];
+const part = (a, k) => {
+  const n = Math.floor(N(a[0]()));
+  if (n < 61 || n > 2958465) Z('#NUM!');
+  const d = new Date((n - 25569) * 864e5);
+  return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()][k];
 };
-function ev(n){
-const k=n[0];
-if(k==='l')return n[1];
-if(k==='r')return g(n[5][0]);
-if(k==='g')return V0;
-if(k==='n'){
-const v=ev(n[2]);
-if(n[1]==='+')return v;
-const x=A(v);
-return Q(x)?x:-x||0;
+const FT = {
+  SUM: (a) => { const xs = nums(a); let s = 0; for (const x of xs) s += x; return Q(s); },
+  AVERAGE: (a) => { const xs = nums(a); if (!xs.length) Z('#DIV/0!'); let s = 0; for (const x of xs) s += x; return Q(s / xs.length); },
+  MIN: (a) => { const xs = nums(a); let m = xs.length ? xs[0] : 0; for (const x of xs) if (x < m) m = x; return m; },
+  MAX: (a) => { const xs = nums(a); let m = xs.length ? xs[0] : 0; for (const x of xs) if (x > m) m = x; return m; },
+  COUNT: (a) => {
+    let n = 0;
+    for (const t of a) {
+      let x;
+      try { x = t(); } catch { continue; }
+      if (Array.isArray(x)) { for (const val of list(x, 0)) if (typeof val == 'number') n++; }
+      else if (typeof x == 'number' || typeof x == 'boolean') n++;
+      else if (typeof x == 'string') { try { N(x); n++; } catch {} }
+    }
+    return n;
+  },
+  IF: (a) => (O(a[0]()) ? a[1]() : a.length > 2 ? a[2]() : false),
+  VLOOKUP: (a) => {
+    const val = a[0]();
+    if (val == null) Z('#N/A');
+    const q = a[1]();
+    if (!Array.isArray(q)) Z('#VALUE!');
+    const col = Math.trunc(N(a[2]()));
+    const ap = a.length > 3 ? O(a[3]()) : true;
+    if (col < 1) Z('#VALUE!');
+    if (col > q[2] - q[0] + 1) Z('#REF!');
+    const k = look(val, list([q[0], q[1], q[0], q[3]], 0), ap ? 1 : 0);
+    if (k < 0) Z('#N/A');
+    return v(nm(q[0] + col - 1, q[1] + k));
+  },
+  INDEX: (a) => {
+    const q = a[0]();
+    if (!Array.isArray(q)) Z('#VALUE!');
+    const row = Math.trunc(N(a[1]()));
+    const col = a.length > 2 ? Math.trunc(N(a[2]())) : 1;
+    if (row < 1 || col < 1) Z('#VALUE!');
+    if (row > q[3] - q[1] + 1 || col > q[2] - q[0] + 1) Z('#REF!');
+    return v(nm(q[0] + col - 1, q[1] + row - 1));
+  },
+  MATCH: (a) => {
+    const val = a[0]();
+    if (val == null) Z('#N/A');
+    const q = a[1]();
+    if (!Array.isArray(q)) Z('#VALUE!');
+    const t = a.length > 2 ? Math.sign(Math.trunc(N(a[2]()))) : 1;
+    const k = look(val, list(q, 0), t);
+    return k < 0 ? Z('#N/A') : k + 1;
+  },
+  CONCAT: (a) => {
+    let s = '';
+    for (const t of a) {
+      const x = t();
+      if (Array.isArray(x)) for (const val of list(x, 1)) s += T(val);
+      else s += T(x);
+    }
+    return s;
+  },
+  LEFT: (a) => side(a, 1),
+  RIGHT: (a) => side(a, 0),
+  LEN: (a) => T(a[0]()).length,
+  DATE: (a) => {
+    const y = Math.trunc(N(a[0]())), m = Math.trunc(N(a[1]())), d = Math.trunc(N(a[2]()));
+    if (y < 1900 || y > 9999) Z('#NUM!');
+    const s = Date.UTC(y, m - 1, d) / 864e5 + 25569;
+    if (s < 61 || s > 2958465) Z('#NUM!');
+    return s;
+  },
+  YEAR: (a) => part(a, 0),
+  MONTH: (a) => part(a, 1),
+  DAY: (a) => part(a, 2),
+};
+const F = (n, a) => {
+  const f = FT[n];
+  if (!f) Z('#NAME?');
+  return f(a);
+};
+const RE = /\s*(\d+(?:\.\d+)?)|\s*("(?:[^"]|"")*")|\s*(\$?[A-Z]\$?[1-9]\d{0,2}(?::\$?[A-Z]\$?[1-9]\d{0,2})?)(?![A-Za-z0-9_.(])|\s*([A-Za-z_][A-Za-z0-9_.]*)|\s*(<>|<=|>=|[-+*/^&=<>%(),])/y;
+let ts, ti;
+const prim = () => {
+  const t = ts[ti++];
+  if (t == null) return {s: '0'};
+  const c = t[0];
+  if (c == 'n') return {s: t.slice(1)};
+  if (c == 's') return {s: t.slice(1)};
+  if (c == 'r') {
+    const r = t.slice(1);
+    return {s: r.includes(':') ? `Z('#VALUE!')` : `v('${r}')`, g: r};
+  }
+  if (c == 'w') {
+    const w = t.slice(1);
+    if (ts[ti] == '(') {
+      ti++;
+      const args = [];
+      if (ts[ti] != ')') {
+        args.push(arg(w, 0));
+        while (ts[ti] == ',') { ti++; args.push(arg(w, args.length)); }
+      }
+      ti++;
+      return {s: `F('${w}',[${args.join(',')}])`};
+    }
+    if (w == 'TRUE') return {s: 'true'};
+    if (w == 'FALSE') return {s: 'false'};
+    return {s: `Z('#NAME?')`};
+  }
+  if (t == '(') { const e = cmpE(); ti++; return e; }
+  return {s: '0'};
+};
+const REFARG = {SUM: 1, AVERAGE: 1, MIN: 1, MAX: 1, COUNT: 1, CONCAT: 1};
+const arg = (w, i) => {
+  const r = cmpE();
+  if ((w == 'VLOOKUP' && i == 1) || (w == 'INDEX' && i == 0) || (w == 'MATCH' && i == 1)) return r.g ? `()=>G('${r.g}')` : `()=>null`;
+  return `()=>${REFARG[w] && r.g ? `G('${r.g}')` : r.s}`;
+};
+const un = () => {
+  if (ts[ti] == '-') { ti++; return {s: `U(${un().s})`}; }
+  return prim();
+};
+const pct = () => {
+  let a = un();
+  while (ts[ti] == '%') { ti++; a = {s: `P(${a.s})`}; }
+  return a;
+};
+const lvl = (next, ops) => () => {
+  let a = next();
+  while (ops.includes(ts[ti])) { const o = ts[ti++]; a = {s: `B('${o}',()=>${a.s},()=>${next().s})`}; }
+  return a;
+};
+const pow = lvl(pct, ['^']);
+const mul = lvl(pow, ['*', '/']);
+const add = lvl(mul, ['+', '-']);
+const cat = lvl(add, ['&']);
+const cmpE = lvl(cat, ['=', '<>', '<', '>', '<=', '>=']);
+const emit = (src) => {
+  ts = [];
+  RE.lastIndex = 0;
+  while (RE.lastIndex < src.length) {
+    const m = RE.exec(src);
+    if (!m) break;
+    if (m[1]) ts.push('n' + m[1]);
+    else if (m[2]) ts.push('s' + JSON.stringify(m[2].slice(1, -1).replaceAll('""', '"')));
+    else if (m[3]) ts.push('r' + m[3].replaceAll('$', ''));
+    else if (m[4]) ts.push('w' + m[4].toUpperCase());
+    else ts.push(m[5]);
+  }
+  ti = 0;
+  return cmpE().s;
+};
+let C, A, D, Y;
+const cache = new Map();
+const run = (src) => {
+  let f = cache.get(src);
+  if (!f) { f = new Function('v,G,F,B,U,P,Z', 'return ' + emit(src)); cache.set(src, f); }
+  return f(v, G, F, B, U, P, Z);
+};
+const K0 = (c) => (c[0] == "'" ? c.slice(1) : c == 'TRUE' ? true : c == 'FALSE' ? false : /^-?\d+(\.\d+)?$/.test(c) ? +c : c);
+const v = (r) => {
+  if (Y.has(r)) throw '#CIRC!';
+  const a = A.get(r);
+  if (a) { if (a.e) throw a.e; return a.v; }
+  const c = C.get(r);
+  if (c == null) return null;
+  if (c[0] != '=') return K0(c);
+  if (D.has(r)) throw '#CIRC!';
+  D.add(r);
+  try {
+    const x = run(c.slice(1));
+    const val = x == null ? 0 : x;
+    A.set(r, {v: val});
+    return val;
+  } catch (e) {
+    const code = typeof e == 'string' ? e : '#VALUE!';
+    A.set(r, {e: code});
+    throw code;
+  } finally { D.delete(r); }
+};
+const mark = () => {
+  Y = new Set();
+  const dep = new Map();
+  for (const [r, c] of C) if (c[0] == '=') dep.set(r, []);
+  const RE2 = /\$?[A-Z]\$?[1-9]\d{0,2}(:\$?[A-Z]\$?[1-9]\d{0,2})?/g;
+  for (const [r, c] of C) {
+    if (!dep.has(r)) continue;
+    const ds = new Set();
+    for (const m of c.matchAll(RE2)) {
+      const g = G(m[0].replaceAll('$', ''));
+      for (let rr = g[1]; rr <= g[3]; rr++) for (let cc = g[0]; cc <= g[2]; cc++) {
+        const t = nm(cc, rr);
+        if (dep.has(t)) ds.add(t);
+      }
+    }
+    dep.set(r, [...ds]);
+  }
+  for (const r of dep.keys()) {
+    const seen = new Set(), stack = [...dep.get(r)];
+    while (stack.length) {
+      const x = stack.pop();
+      if (x == r) { Y.add(r); break; }
+      if (!seen.has(x)) { seen.add(x); stack.push(...dep.get(x)); }
+    }
+  }
+};
+const fmt = (x) => (typeof x == 'string' ? JSON.stringify(x) : typeof x == 'boolean' ? (x ? 'TRUE' : 'FALSE') : x == null ? '0' : String(x));
+const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
+const W = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+for (const id of readdirSync(I).sort()) {
+  const lines = readFileSync(join(I, id, 'workbook.txt'), 'utf8').split('\n');
+  C = new Map(); A = new Map(); D = new Set();
+  const forms = [];
+  for (const l of lines) {
+    if (!l) continue;
+    const t = l.indexOf('\t');
+    const ref = l.slice(0, t);
+    C.set(ref, l.slice(t + 1));
+    if (l[t + 1] == '=') forms.push(ref);
+  }
+  mark();
+  let out = '';
+  for (const r of forms) {
+    let s;
+    try { s = fmt(v(r)); } catch (e) { s = typeof e == 'string' ? e : '#VALUE!'; }
+    out += r + '\t' + s + '\n';
+  }
+  mkdirSync(join(W, id), {recursive: true});
+  writeFileSync(join(W, id, 'values.txt'), out);
 }
-if(k==='p'){const x=A(ev(n[1]));return Q(x)?x:x/100;}
-if(k==='f'){const f=F[n[1]];return f?f(n[2]):A0;}
-return bn(n[1],ev(n[2]),ev(n[3]));
-}
-const fm=v=>Q(v)?v.e:typeof v=='boolean'?v?_T:_F:typeof v=='string'?JSON.stringify(v):''+(v??0);
-return o.map(x=>x[0]+'\t'+fm(g(x[1]))+'\n').join('');
-}
-for(const i of fs.readdirSync(I)){const o=O+'/'+i;fs.mkdirSync(o,{recursive:true});fs.writeFileSync(o+'/values.txt',W(fs.readFileSync(I+'/'+i+'/workbook.txt')+''));}
